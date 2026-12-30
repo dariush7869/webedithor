@@ -71,9 +71,59 @@ try {
   await d.findElement(By.css('#vp-desktop')).click(); await esperar(300);
   assert.equal((await d.executeScript(`return document.querySelector('#vp-frame').getBoundingClientRect().width`)) > 1000, true, 'volver a escritorio');
 
+  // 4a. La capa es modal para el teclado: el editor no recibe Tab/Mayús+Tab,
+  // el iframe conserva su navegación y solo se restauran los estados inert propios de la capa.
+  await d.findElement(By.css('#vp-ojo')).click(); await esperar(200);
+  await d.executeScript(`const previo = document.createElement('button'); previo.id='vp-inerte-previo'; previo.inert=true; document.body.append(previo);`);
+  await d.findElement(By.css('#btn-vista-previa')).sendKeys(Key.ENTER); await esperar(700);
+  const foco = () => d.executeScript('return document.activeElement.id');
+  assert.equal(await foco(), 'vp-ojo', 'el foco inicial no está en Volver');
+  assert.equal(await d.executeScript(`return document.querySelector('#app').inert`), true, 'el editor sigue activo debajo de la capa');
+  assert.equal(await d.executeScript(`return document.querySelector('#vista-previa').getAttribute('aria-modal')`), 'true', 'falta semántica modal');
+  const sinFondo = () => d.executeScript(`const a=document.activeElement; return a===document.body || document.querySelector('#vista-previa').contains(a)`);
+  await d.actions().keyDown(Key.SHIFT).sendKeys(Key.TAB).keyUp(Key.SHIFT).perform();
+  assert.equal(await foco(), 'vp-mobile', 'Mayús+Tab no va a Móvil');
+  await d.actions().keyDown(Key.SHIFT).sendKeys(Key.TAB).keyUp(Key.SHIFT).perform();
+  assert.equal(await foco(), 'vp-desktop', 'Mayús+Tab no va a Escritorio');
+  await d.actions().keyDown(Key.SHIFT).sendKeys(Key.TAB).keyUp(Key.SHIFT).perform();
+  assert.ok(await sinFondo(), 'Mayús+Tab escapó al editor');
+  await d.executeScript(`document.querySelector('#btn-vista-previa').focus()`);
+  assert.ok(await sinFondo(), 'el control inerte del editor recibió foco');
+  await d.executeScript(`document.querySelector('#vp-desktop').focus()`);
+  for (const id of ['vp-mobile', 'vp-ojo', 'vp-reiniciar']) {
+    await d.actions().sendKeys(Key.TAB).perform();
+    assert.equal(await foco(), id, 'Tab no sigue los controles de la capa');
+  }
+  await d.actions().sendKeys(Key.TAB).perform();
+  assert.equal(await foco(), 'vp-frame', 'Tab no entra en el iframe');
+  await enFrame(async () => {
+    // Recorrer con Tab hasta el enlace de prueba y activarlo con Intro.
+    let enlace = false;
+    for (let i=0; i<25; i++) {
+      enlace = await d.executeScript(`return document.activeElement.matches('a') && document.activeElement.textContent.trim()==='IrAlPie'`);
+      if (enlace) break;
+      await d.actions().sendKeys(Key.TAB).perform();
+    }
+    assert.ok(enlace, 'el enlace del iframe no es alcanzable con Tab');
+    await d.actions().sendKeys(Key.ENTER).perform(); await esperar(800);
+    assert.ok(await d.executeScript('return scrollY') > 300, 'Intro no activó el enlace del iframe');
+    await d.actions().sendKeys(Key.ESCAPE).perform();
+  });
+  await esperar(300);
+  assert.equal(await abierta(), false, 'Esc desde el enlace no cerró la capa');
+  assert.equal(await foco(), 'btn-vista-previa', 'el foco no volvió al editor');
+  assert.equal(await d.executeScript(`return document.querySelector('#app').inert`), false, 'el editor sigue inerte después de cerrar');
+  assert.equal(await d.executeScript(`return document.querySelector('#vp-inerte-previo').inert`), true, 'se perdió un estado inert anterior');
+  await d.executeScript(`document.querySelector('#vp-inerte-previo').remove()`);
+  await abrir();
+  await d.executeScript(`const tardio=document.createElement('button'); tardio.id='vp-control-tardio'; document.body.append(tardio);`);
+  assert.equal(await d.executeScript(`return document.querySelector('#vp-control-tardio').inert`), true, 'un control recién añadido al editor sigue activo');
+
   // 4. Esc cierra con el foco en el editor...
   await d.findElement(By.css('body')).sendKeys(Key.ESCAPE); await esperar(300);
   assert.equal(await abierta(), false, 'Esc no cerró (foco en el editor)');
+  assert.equal(await d.executeScript(`return document.querySelector('#vp-control-tardio').inert`), false, 'el control nuevo no recuperó su estado');
+  await d.executeScript(`document.querySelector('#vp-control-tardio').remove()`);
   // ...y con el foco dentro del iframe
   await abrir();
   await enFrame(async () => { await d.findElement(By.css('body')).sendKeys(Key.ESCAPE); });
@@ -92,6 +142,7 @@ try {
   await d.findElement(By.css('#vp-ojo')).click(); await esperar(200);
   assert.equal(await abierta(), false, 'el ojo no cerró');
   assert.equal(await d.executeScript(`return document.activeElement.id`), 'btn-vista-previa', 'el foco no volvió al ojo del editor');
+  assert.equal(await d.executeScript(`return document.querySelector('#app').inert`), false, 'Volver no reactivó el editor');
   await abrir(); await cerca('abierta a 900x700');
   const der = await rect('#vp-reiniciar'), ojo = await rect('#vp-ojo'), izq = await rect('#vp-mobile');
   assert.ok(der[0] > ojo[0] + ojo[2] && izq[0] + izq[2] <= ojo[0], 'Reiniciar a la derecha del ojo y Escritorio/Móvil a la izquierda');
