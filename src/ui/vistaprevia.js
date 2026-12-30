@@ -18,6 +18,25 @@ import { SVG_REINICIAR, SVG_OJO } from './iconos.js';
 
 let capa = null;
 let alMensaje = null;
+const fondoInerte = new Set();
+let vigilarFondo = null;
+
+// La capa vive directamente en body. Se desactiva el resto del editor sin tocar el iframe
+// ni perder los estados inert que ya pertenecían a otros componentes.
+function aislarFondo() {
+  for (const el of document.body.children) {
+    if (el === capa || !(el instanceof HTMLElement) || el.inert || el.matches('script, style, template')) continue;
+    el.inert = true;
+    fondoInerte.add(el);
+  }
+}
+
+function restaurarFondo() {
+  vigilarFondo?.disconnect();
+  vigilarFondo = null;
+  for (const el of fondoInerte) el.inert = false;
+  fondoInerte.clear();
+}
 
 // Script puente SOLO para la vista previa (el HTML exportado no lo lleva). Corre dentro del iframe sandbox (origen opaco):
 // Esc -> avisa al editor; clic en un enlace # -> desplaza al elemento (un srcdoc resuelve "#x" contra la URL del editor y
@@ -43,6 +62,9 @@ export function abrirVistaPrevia() {
   if (capa) return;
   capa = document.createElement('div');
   capa.id = 'vista-previa';
+  capa.setAttribute('role', 'dialog');
+  capa.setAttribute('aria-modal', 'true');
+  capa.setAttribute('aria-label', t('comun.vistaPrevia'));
   capa.innerHTML = `
     <div class="vp-barra" role="toolbar" aria-label="${t('comun.vistaPrevia')}">
       <span class="vp-izq">
@@ -61,6 +83,10 @@ export function abrirVistaPrevia() {
     <div class="vp-escenario"><iframe id="vp-frame" title="${t('previa.marco')}" sandbox="allow-scripts"></iframe></div>
   `;
   document.body.appendChild(capa);
+  aislarFondo();
+  // También cubre controles que el editor añada directamente a body mientras la capa está abierta.
+  vigilarFondo = new MutationObserver(aislarFondo);
+  vigilarFondo.observe(document.body, { childList: true });
   const frame = capa.querySelector('#vp-frame');
 
   frame.addEventListener('load', () => mostrar()); // ya cargó: se hace visible (tras el siguiente frame, para que haya pintado)
@@ -122,6 +148,7 @@ export function cerrarVistaPrevia() {
   window.removeEventListener('resize', colocar);
   if (alMensaje) window.removeEventListener('message', alMensaje);
   alMensaje = null;
+  restaurarFondo();
   capa.remove();
   capa = null;
   document.querySelector('#btn-vista-previa')?.focus(); // el foco vuelve al ojo del editor
