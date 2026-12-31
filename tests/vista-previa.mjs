@@ -107,7 +107,13 @@ try {
     assert.ok(enlace, 'el enlace del iframe no es alcanzable con Tab');
     await d.actions().sendKeys(Key.ENTER).perform(); await esperar(800);
     assert.ok(await d.executeScript('return scrollY') > 300, 'Intro no activó el enlace del iframe');
-    await d.actions().sendKeys(Key.ESCAPE).perform();
+    try {
+      await d.actions().sendKeys(Key.ESCAPE).perform();
+    } catch (e) {
+      // Firefox puede perder el contexto del iframe durante Esc porque la capa se elimina.
+      // Se comprueba abajo, desde el documento principal, que realmente se cerró y volvió el foco.
+      if (e.name !== 'NoSuchWindowError') throw e;
+    }
   });
   await esperar(300);
   assert.equal(await abierta(), false, 'Esc desde el enlace no cerró la capa');
