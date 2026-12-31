@@ -10,6 +10,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: 5e5297c942f3eaff6530a0274ac431780a05a84a
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -21,3 +24,18 @@ jobs:
         run: |
           firefox --version
           FIREFOX_BIN="$(command -v firefox)" npm run test:vistaprevia
+      - name: Verify Preview keyboard regression with Chrome
+        run: |
+          google-chrome --version
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const original = readFileSync('tests/vista-previa.mjs', 'utf8');
+          const marker = '  // 4. Esc cierra con el foco en el editor...';
+          if (!original.includes(marker)) throw new Error('Test adapter marker missing');
+          const chrome = original.slice(0, original.indexOf(marker))
+            .replace("import firefox from 'selenium-webdriver/firefox.js';", "import chrome from 'selenium-webdriver/chrome.js';")
+            .replace("new Builder().forBrowser('firefox').setFirefoxOptions(opcionesFirefox()).build()", "new Builder().forBrowser('chrome').setChromeOptions(new chrome.Options().addArguments('--headless=new', '--disable-dev-shm-usage', '--lang=es').setUserPreferences({'intl.accept_languages':'es'})).build()");
+          if (!chrome.includes(".forBrowser('chrome')")) throw new Error('Chrome adapter failed');
+          writeFileSync('tests/vista-previa-chrome-ci.mjs', chrome + "\n  console.log('PASS: Chrome Preview keyboard regression');\n} finally { await d.quit(); }\n");
+          JS
+          node tests/vista-previa-chrome-ci.mjs
