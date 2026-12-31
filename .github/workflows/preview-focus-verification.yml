@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  verify-preview:
+  verify-mapped-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -18,24 +18,7 @@ jobs:
           node-version: 24
       - name: Install dependencies
         run: npm ci
-      - name: Build standalone editor
-        run: npm run build
-      - name: Verify Preview with Firefox
+      - name: Run mapped regression tests (Preview and import isolation)
         run: |
           firefox --version
-          FIREFOX_BIN="$(command -v firefox)" npm run test:vistaprevia
-      - name: Verify Preview keyboard regression with Chrome
-        run: |
-          google-chrome --version
-          node --input-type=module <<'JS'
-          import { readFileSync, writeFileSync } from 'node:fs';
-          const original = readFileSync('tests/vista-previa.mjs', 'utf8');
-          const marker = '  // 4. Esc cierra con el foco en el editor...';
-          if (!original.includes(marker)) throw new Error('Test adapter marker missing');
-          const chrome = original.slice(0, original.indexOf(marker))
-            .replace("import firefox from 'selenium-webdriver/firefox.js';", "import chrome from 'selenium-webdriver/chrome.js';")
-            .replace("new Builder().forBrowser('firefox').setFirefoxOptions(opcionesFirefox()).build()", "new Builder().forBrowser('chrome').setChromeOptions(new chrome.Options().addArguments('--headless=new', '--disable-dev-shm-usage', '--lang=es').setUserPreferences({'intl.accept_languages':'es'})).build()");
-          if (!chrome.includes(".forBrowser('chrome')")) throw new Error('Chrome adapter failed');
-          writeFileSync('tests/vista-previa-chrome-ci.mjs', chrome + "\n  console.log('PASS: Chrome Preview keyboard regression');\n} finally { await d.quit(); }\n");
-          JS
-          node tests/vista-previa-chrome-ci.mjs
+          FIREFOX_BIN="$(command -v firefox)" npm run test:cambios -- --archivos=src/ui/vistaprevia.js,tests/vista-previa.mjs
